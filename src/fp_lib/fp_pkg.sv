@@ -57,26 +57,18 @@
  */
 
 package fp_pkg;
-    // constants for FP8
-    localparam FP8_EXP_WIDTH = 4;
-    localparam FP8_FRA_WIDTH = 3;
+    localparam logic [7:0] FP8_BIAS = 8'd7;
+    localparam logic [7:0] FP32_BIAS = 8'd127;
 
-    // constants for FP32
-    localparam FP32_EXP_WIDTH = 8;
-    localparam FP32_FRA_WIDTH = 23;
-
-    localparam FP8_BIAS  = 10'sd7;
-    localparam FP32_BIAS = 10'sd127;
-    
     typedef struct packed {
-        logic                     sign;
-        logic [FP8_EXP_WIDTH-1:0] exponent;
-        logic [FP8_FRA_WIDTH-1:0] fraction;
+        logic sign;
+        logic [3:0] exponent;
+        logic [2:0] fraction;
     } fp8_e4m3_t;
 
     typedef struct packed {
-        logic                      sign;
-        logic [FP32_EXP_WIDTH-1:0] exponent;
-        logic [FP32_FRA_WIDTH-1:0] fraction;
+        logic sign;
+        logic [7:0] exponent;
+        logic [22:0] fraction;
     } fp32_t;
 endpackage

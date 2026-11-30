@@ -21,31 +21,34 @@ module axis_out_ser (
 	input wire ser_en;
 	input wire ser_last;
 	input wire out_fmt;
-	input wire [31:0] fp32_in;
-	input wire [7:0] fp8_in;
+	input wire [ACC_WIDTH - 1:0] fp32_in;
+	input wire [DATA_WIDTH - 1:0] fp8_in;
 	output wire ser_done;
-	output wire [7:0] m_axis_tdata;
+	output wire [DATA_WIDTH - 1:0] m_axis_tdata;
 	output wire m_axis_tvalid;
 	input wire m_axis_tready;
 	output wire m_axis_tlast;
-	reg [31:0] shift_reg;
-	reg [1:0] bytes_left;
+	localparam BEATS = ((ACC_WIDTH + DATA_WIDTH) - 1) / DATA_WIDTH;
+	localparam COUNT_WIDTH = (BEATS > 1 ? $clog2(BEATS) : 1);
+	localparam signed [31:0] LAST_INDEX = BEATS - 1;
+	reg [ACC_WIDTH - 1:0] shift_reg;
+	reg [COUNT_WIDTH - 1:0] bytes_left;
 	assign m_axis_tvalid = ser_en;
-	assign m_axis_tdata = shift_reg[7:0];
-	assign m_axis_tlast = (ser_en && ser_last) && (bytes_left == 2'd0);
-	assign ser_done = (ser_en && m_axis_tready) && (bytes_left == 2'd0);
+	assign m_axis_tdata = shift_reg[DATA_WIDTH - 1:0];
+	assign m_axis_tlast = (ser_en && ser_last) && (bytes_left == 0);
+	assign ser_done = (ser_en && m_axis_tready) && (bytes_left == 0);
 	always @(posedge clk or negedge rst_n)
 		if (!rst_n) begin
-			shift_reg <= 32'd0;
-			bytes_left <= 2'd0;
+			shift_reg <= {ACC_WIDTH {1'b0}};
+			bytes_left <= {COUNT_WIDTH {1'b0}};
 		end
 		else if (ser_load) begin
-			shift_reg <= (out_fmt ? {24'd0, fp8_in} : fp32_in);
-			bytes_left <= (out_fmt ? 2'd0 : 2'd3);
+			shift_reg <= (out_fmt ? {{ACC_WIDTH - DATA_WIDTH {1'b0}}, fp8_in} : fp32_in);
+			bytes_left <= (out_fmt ? {COUNT_WIDTH {1'b0}} : LAST_INDEX[COUNT_WIDTH - 1:0]);
 		end
-		else if ((ser_en && m_axis_tready) && (bytes_left != 2'd0)) begin
-			shift_reg <= {8'd0, shift_reg[31:8]};
-			bytes_left <= bytes_left - 2'd1;
+		else if ((ser_en && m_axis_tready) && (bytes_left != 0)) begin
+			shift_reg <= shift_reg >> DATA_WIDTH;
+			bytes_left <= bytes_left - 1'b1;
 		end
 endmodule
 module controller (
@@ -84,9 +87,9 @@ module controller (
 	output reg mxu_weight_load;
 	output wire [((ARRAY_SIZE * ARRAY_SIZE) * DATA_WIDTH) - 1:0] mxu_weight_in;
 	output reg mxu_step_en;
-	output reg [0:ARRAY_SIZE - 1] act_in_valid;
+	output reg [ARRAY_SIZE - 1:0] act_in_valid;
 	output reg [(ARRAY_SIZE * DATA_WIDTH) - 1:0] act_in;
-	input wire [0:ARRAY_SIZE - 1] mxu_res_valid;
+	input wire [ARRAY_SIZE - 1:0] mxu_res_valid;
 	input wire [(ARRAY_SIZE * ACC_WIDTH) - 1:0] mxu_res;
 	output wire [ACC_WIDTH - 1:0] vpu_data;
 	input wire ser_done;
@@ -100,22 +103,23 @@ module controller (
 	localparam [2:0] CMD_MATMUL = 3'b011;
 	reg [2:0] state;
 	reg [2:0] next_state;
-	reg [DATA_WIDTH - 1:0] cmd_reg;
+	reg [3:0] result_options;
 	reg [((ARRAY_SIZE * ARRAY_SIZE) * DATA_WIDTH) - 1:0] weight_buffer;
-	reg [DATA_WIDTH - 1:0] act_buffer [0:ARRAY_SIZE - 1][0:ARRAY_SIZE - 1];
-	reg [ACC_WIDTH - 1:0] res_buffer [0:ARRAY_SIZE - 1][0:ARRAY_SIZE - 1];
+	reg [((ARRAY_SIZE * ARRAY_SIZE) * DATA_WIDTH) - 1:0] act_buffer;
+	reg [((ARRAY_SIZE * ARRAY_SIZE) * ACC_WIDTH) - 1:0] res_buffer;
 	reg [3:0] count;
-	reg res_wr_row [0:ARRAY_SIZE - 1];
+	wire [31:0] column = {31'd0, count[0]};
+	reg [ARRAY_SIZE - 1:0] res_wr_row;
 	wire s_handshake;
 	assign s_handshake = s_axis_tvalid && s_axis_tready;
 	assign mxu_weight_in = weight_buffer;
-	assign out_fmt = cmd_reg[3];
-	assign vpu_op = cmd_reg[2:0];
-	assign vpu_data = res_buffer[count[1]][count[0]];
+	assign out_fmt = result_options[3];
+	assign vpu_op = result_options[2:0];
+	assign vpu_data = res_buffer[((count[1] * ARRAY_SIZE) + column) * ACC_WIDTH+:ACC_WIDTH];
 	always @(posedge clk or negedge rst_n)
 		if (!rst_n) begin
 			state <= 3'b000;
-			cmd_reg <= 8'd0;
+			result_options <= 4'd0;
 			count <= 4'd0;
 			begin : sv2v_autoblock_1
 				reg signed [31:0] i;
@@ -126,9 +130,9 @@ module controller (
 							reg signed [31:0] j;
 							for (j = 0; j < ARRAY_SIZE; j = j + 1)
 								begin
-									weight_buffer[((((ARRAY_SIZE - 1) - i) * ARRAY_SIZE) + ((ARRAY_SIZE - 1) - j)) * DATA_WIDTH+:DATA_WIDTH] <= 1'sb0;
-									act_buffer[i][j] <= 1'sb0;
-									res_buffer[i][j] <= 1'sb0;
+									weight_buffer[((i * ARRAY_SIZE) + j) * DATA_WIDTH+:DATA_WIDTH] <= {DATA_WIDTH {1'b0}};
+									act_buffer[((i * ARRAY_SIZE) + j) * DATA_WIDTH+:DATA_WIDTH] <= {DATA_WIDTH {1'b0}};
+									res_buffer[((i * ARRAY_SIZE) + j) * ACC_WIDTH+:ACC_WIDTH] <= {ACC_WIDTH {1'b0}};
 								end
 						end
 					end
@@ -145,12 +149,12 @@ module controller (
 							res_wr_row[c] <= 1'b0;
 					end
 					if (s_handshake)
-						cmd_reg <= s_axis_tdata;
+						result_options <= s_axis_tdata[3:0];
 				end
 				3'b001:
 					if (count < 4'd4) begin
 						if (s_handshake) begin
-							weight_buffer[((((ARRAY_SIZE - 1) - count[1]) * ARRAY_SIZE) + ((ARRAY_SIZE - 1) - count[0])) * DATA_WIDTH+:DATA_WIDTH] <= s_axis_tdata;
+							weight_buffer[((count[1] * ARRAY_SIZE) + column) * DATA_WIDTH+:DATA_WIDTH] <= s_axis_tdata;
 							count <= (s_axis_tlast ? 4'd4 : count + 4'd1);
 						end
 					end
@@ -158,7 +162,7 @@ module controller (
 						count <= 4'd0;
 				3'b010:
 					if (s_handshake) begin
-						act_buffer[count[1]][count[0]] <= s_axis_tdata;
+						act_buffer[((count[1] * ARRAY_SIZE) + column) * DATA_WIDTH+:DATA_WIDTH] <= s_axis_tdata;
 						count <= ((count == 4'd3) || s_axis_tlast ? 4'd0 : count + 4'd1);
 					end
 				3'b011: begin
@@ -167,7 +171,7 @@ module controller (
 						reg signed [31:0] c;
 						for (c = 0; c < ARRAY_SIZE; c = c + 1)
 							if (mxu_res_valid[c]) begin
-								res_buffer[res_wr_row[c]][c] <= mxu_res[((ARRAY_SIZE - 1) - c) * ACC_WIDTH+:ACC_WIDTH];
+								res_buffer[((res_wr_row[c] * ARRAY_SIZE) + c) * ACC_WIDTH+:ACC_WIDTH] <= mxu_res[((ARRAY_SIZE - 1) - c) * ACC_WIDTH+:ACC_WIDTH];
 								res_wr_row[c] <= res_wr_row[c] + 1'b1;
 							end
 					end
@@ -195,8 +199,8 @@ module controller (
 			reg signed [31:0] r;
 			for (r = 0; r < ARRAY_SIZE; r = r + 1)
 				begin
-					act_in[((ARRAY_SIZE - 1) - r) * DATA_WIDTH+:DATA_WIDTH] = 1'sb0;
-					act_in_valid[r] = 1'b0;
+					act_in_valid[r] = (state == 3'b011) && (count < ARRAY_SIZE);
+					act_in[((ARRAY_SIZE - 1) - r) * DATA_WIDTH+:DATA_WIDTH] = (act_in_valid[r] ? act_buffer[((count[0] * ARRAY_SIZE) + r) * DATA_WIDTH+:DATA_WIDTH] : {DATA_WIDTH {1'b0}});
 				end
 		end
 		case (state)
@@ -224,14 +228,6 @@ module controller (
 			end
 			3'b011: begin
 				mxu_step_en = 1'b1;
-				if (count < ARRAY_SIZE) begin : sv2v_autoblock_6
-					reg signed [31:0] r;
-					for (r = 0; r < ARRAY_SIZE; r = r + 1)
-						begin
-							act_in[((ARRAY_SIZE - 1) - r) * DATA_WIDTH+:DATA_WIDTH] = act_buffer[count[0]][r];
-							act_in_valid[r] = 1'b1;
-						end
-				end
 				if (count == (MATMUL_CYCLES - 1))
 					next_state = 3'b100;
 			end
@@ -255,8 +251,6 @@ module fp32_add (
 	res
 );
 	reg _sv2v_0;
-	localparam fp_pkg_FP32_EXP_WIDTH = 8;
-	localparam fp_pkg_FP32_FRA_WIDTH = 23;
 	input wire [31:0] a;
 	input wire [31:0] b;
 	output reg [31:0] res;
@@ -339,20 +333,12 @@ module fp8_mul (
 	res
 );
 	reg _sv2v_0;
-	localparam fp_pkg_FP8_EXP_WIDTH = 4;
-	localparam fp_pkg_FP8_FRA_WIDTH = 3;
 	input wire [7:0] a;
 	input wire [7:0] b;
-	localparam fp_pkg_FP32_EXP_WIDTH = 8;
-	localparam fp_pkg_FP32_FRA_WIDTH = 23;
 	output reg [31:0] res;
-	localparam fp_pkg_FP32_BIAS = 10'sd127;
-	localparam fp_pkg_FP8_BIAS = 10'sd7;
-	function automatic signed [7:0] sv2v_cast_8_signed;
-		input reg signed [7:0] inp;
-		sv2v_cast_8_signed = inp;
-	endfunction
-	localparam [7:0] EXP_OFFSET = sv2v_cast_8_signed((fp_pkg_FP32_BIAS - (2 * fp_pkg_FP8_BIAS)) + 1);
+	localparam [7:0] fp_pkg_FP32_BIAS = 8'd127;
+	localparam [7:0] fp_pkg_FP8_BIAS = 8'd7;
+	localparam [7:0] EXP_OFFSET = (fp_pkg_FP32_BIAS - (8'd2 * fp_pkg_FP8_BIAS)) + 8'd1;
 	reg sign_result;
 	reg [3:0] exponent_a;
 	reg [3:0] exponent_b;
@@ -426,13 +412,14 @@ module mxu (
 	input wire step_en;
 	input wire weight_load;
 	input wire [((ARRAY_SIZE * ARRAY_SIZE) * DATA_WIDTH) - 1:0] weight_in;
-	input wire [0:ARRAY_SIZE - 1] activation_in_valid;
+	input wire [ARRAY_SIZE - 1:0] activation_in_valid;
 	input wire [(ARRAY_SIZE * DATA_WIDTH) - 1:0] activation_in;
-	output wire [0:ARRAY_SIZE - 1] result_valid;
+	output wire [ARRAY_SIZE - 1:0] result_valid;
 	output wire [(ARRAY_SIZE * ACC_WIDTH) - 1:0] result;
 	wire activation_valid_bus [0:ARRAY_SIZE - 1][0:ARRAY_SIZE + 0];
 	wire [DATA_WIDTH - 1:0] activation_bus [0:ARRAY_SIZE - 1][0:ARRAY_SIZE + 0];
 	wire [ACC_WIDTH - 1:0] psum_bus [0:ARRAY_SIZE + 0][0:ARRAY_SIZE - 1];
+	wire psum_valid [0:ARRAY_SIZE - 1][0:ARRAY_SIZE - 1];
 	genvar _gv_row_1;
 	generate
 		for (_gv_row_1 = 0; _gv_row_1 < ARRAY_SIZE; _gv_row_1 = _gv_row_1 + 1) begin : activation_load_loop
@@ -445,9 +432,9 @@ module mxu (
 	generate
 		for (_gv_col_1 = 0; _gv_col_1 < ARRAY_SIZE; _gv_col_1 = _gv_col_1 + 1) begin : psum_edge_loop
 			localparam col = _gv_col_1;
-			assign psum_bus[0][col] = 1'sb0;
+			assign psum_bus[0][col] = {ACC_WIDTH {1'b0}};
 			assign result[((ARRAY_SIZE - 1) - col) * ACC_WIDTH+:ACC_WIDTH] = psum_bus[ARRAY_SIZE][col];
-			assign result_valid[col] = activation_valid_bus[ARRAY_SIZE - 1][col + 1];
+			assign result_valid[col] = psum_valid[ARRAY_SIZE - 1][col];
 		end
 	endgenerate
 	genvar _gv_i_1;
@@ -466,8 +453,9 @@ module mxu (
 					.step_en(step_en),
 					.weight_load(weight_load),
 					.in_valid(activation_valid_bus[i][j]),
-					.out_valid(activation_valid_bus[i][j + 1]),
-					.weight_in(weight_in[((((ARRAY_SIZE - 1) - i) * ARRAY_SIZE) + ((ARRAY_SIZE - 1) - j)) * DATA_WIDTH+:DATA_WIDTH]),
+					.activation_out_valid(activation_valid_bus[i][j + 1]),
+					.out_valid(psum_valid[i][j]),
+					.weight_in(weight_in[((i * ARRAY_SIZE) + j) * DATA_WIDTH+:DATA_WIDTH]),
 					.activation_in(activation_bus[i][j]),
 					.activation_out(activation_bus[i][j + 1]),
 					.psum_in(psum_bus[i][j]),
@@ -483,6 +471,7 @@ module pe (
 	step_en,
 	weight_load,
 	in_valid,
+	activation_out_valid,
 	out_valid,
 	weight_in,
 	activation_in,
@@ -497,13 +486,14 @@ module pe (
 	input wire step_en;
 	input wire weight_load;
 	input wire in_valid;
+	output reg activation_out_valid;
 	output reg out_valid;
 	input wire [DATA_WIDTH - 1:0] weight_in;
 	input wire [DATA_WIDTH - 1:0] activation_in;
 	output reg [DATA_WIDTH - 1:0] activation_out;
 	input wire [ACC_WIDTH - 1:0] psum_in;
 	output reg [ACC_WIDTH - 1:0] psum_out;
-	wire [31:0] sum_reg;
+	wire [31:0] sum_wire;
 	reg [31:0] product_reg;
 	wire [31:0] product_wire;
 	reg [7:0] weight_reg;
@@ -513,17 +503,20 @@ module pe (
 			activation_out <= 8'd0;
 			psum_out <= 32'd0;
 			out_valid <= 1'b0;
+			activation_out_valid <= 1'b0;
 		end
 		else begin
-			product_reg <= product_wire;
 			if (weight_load)
 				weight_reg <= weight_in;
 			if (step_en) begin
-				out_valid <= in_valid;
+				activation_out_valid <= in_valid;
 				if (in_valid) begin
 					activation_out <= activation_in;
-					psum_out <= sum_reg;
+					product_reg <= product_wire;
 				end
+				out_valid <= activation_out_valid;
+				if (activation_out_valid)
+					psum_out <= sum_wire;
 			end
 		end
 	fp8_mul fp8_mul_inst(
@@ -534,7 +527,7 @@ module pe (
 	fp32_add fp32_add_inst(
 		.a(psum_in),
 		.b(product_reg),
-		.res(sum_reg)
+		.res(sum_wire)
 	);
 endmodule
 module systolic_data_setup (
@@ -551,9 +544,9 @@ module systolic_data_setup (
 	input wire clk;
 	input wire rst_n;
 	input wire step_en;
-	input wire [0:ARRAY_SIZE - 1] act_in_valid;
+	input wire [ARRAY_SIZE - 1:0] act_in_valid;
 	input wire [(ARRAY_SIZE * DATA_WIDTH) - 1:0] act_in;
-	output wire [0:ARRAY_SIZE - 1] act_out_valid;
+	output wire [ARRAY_SIZE - 1:0] act_out_valid;
 	output wire [(ARRAY_SIZE * DATA_WIDTH) - 1:0] act_out;
 	genvar _gv_row_2;
 	generate
@@ -564,30 +557,30 @@ module systolic_data_setup (
 				assign act_out_valid[0] = act_in_valid[0];
 			end
 			else begin : skew_pipe
-				reg [DATA_WIDTH - 1:0] data_pipe [0:row - 1];
-				reg valid_pipe [0:row - 1];
+				reg [(row * DATA_WIDTH) - 1:0] data_pipe;
+				reg [row - 1:0] valid_pipe;
 				always @(posedge clk or negedge rst_n)
 					if (!rst_n) begin : sv2v_autoblock_1
 						reg signed [31:0] k;
 						for (k = 0; k < row; k = k + 1)
 							begin
-								data_pipe[k] <= 1'sb0;
+								data_pipe[k * DATA_WIDTH+:DATA_WIDTH] <= {DATA_WIDTH {1'b0}};
 								valid_pipe[k] <= 1'b0;
 							end
 					end
 					else if (step_en) begin
-						data_pipe[0] <= act_in[((ARRAY_SIZE - 1) - row) * DATA_WIDTH+:DATA_WIDTH];
+						data_pipe[0+:DATA_WIDTH] <= act_in[((ARRAY_SIZE - 1) - row) * DATA_WIDTH+:DATA_WIDTH];
 						valid_pipe[0] <= act_in_valid[row];
 						begin : sv2v_autoblock_2
 							reg signed [31:0] k;
 							for (k = 1; k < row; k = k + 1)
 								begin
-									data_pipe[k] <= data_pipe[k - 1];
+									data_pipe[k * DATA_WIDTH+:DATA_WIDTH] <= data_pipe[(k - 1) * DATA_WIDTH+:DATA_WIDTH];
 									valid_pipe[k] <= valid_pipe[k - 1];
 								end
 						end
 					end
-				assign act_out[((ARRAY_SIZE - 1) - row) * DATA_WIDTH+:DATA_WIDTH] = data_pipe[row - 1];
+				assign act_out[((ARRAY_SIZE - 1) - row) * DATA_WIDTH+:DATA_WIDTH] = data_pipe[(row - 1) * DATA_WIDTH+:DATA_WIDTH];
 				assign act_out_valid[row] = valid_pipe[row - 1];
 			end
 		end
@@ -621,9 +614,9 @@ module tiny_tpu (
 	wire mxu_weight_load;
 	wire [((ARRAY_SIZE * ARRAY_SIZE) * DATA_WIDTH) - 1:0] mxu_weight_in;
 	wire mxu_step_en;
-	wire [0:ARRAY_SIZE - 1] act_in_valid;
+	wire [ARRAY_SIZE - 1:0] act_in_valid;
 	wire [(ARRAY_SIZE * DATA_WIDTH) - 1:0] act_in;
-	wire [0:ARRAY_SIZE - 1] mxu_res_valid;
+	wire [ARRAY_SIZE - 1:0] mxu_res_valid;
 	wire [(ARRAY_SIZE * ACC_WIDTH) - 1:0] mxu_res;
 	wire [ACC_WIDTH - 1:0] vpu_data;
 	wire [2:0] vpu_op;
@@ -632,7 +625,7 @@ module tiny_tpu (
 	wire ser_last;
 	wire ser_en;
 	wire out_fmt;
-	wire [0:ARRAY_SIZE - 1] skewed_act_valid;
+	wire [ARRAY_SIZE - 1:0] skewed_act_valid;
 	wire [(ARRAY_SIZE * DATA_WIDTH) - 1:0] skewed_act;
 	wire [DATA_WIDTH - 1:0] vpu_fp8_out;
 	wire [ACC_WIDTH - 1:0] vpu_fp32_out;
@@ -729,7 +722,6 @@ module tt_um_leowang_tpu (
 	input wire ena;
 	input wire clk;
 	input wire rst_n;
-	localparam signed [31:0] DATA_WIDTH = 8;
 	assign uio_oe = 8'b01010010;
 	wire s_axis_tvalid;
 	wire s_axis_tready;
@@ -741,18 +733,14 @@ module tt_um_leowang_tpu (
 	assign s_axis_tlast = uio_in[2];
 	assign m_axis_tready = uio_in[5];
 	assign uio_out = {1'b0, m_axis_tlast, 1'b0, m_axis_tvalid, 2'b00, s_axis_tready, 1'b0};
-	wire [7:0] s_axis_tdata;
-	wire [7:0] m_axis_tdata;
-	assign s_axis_tdata = ui_in[7:0];
-	assign uo_out[7:0] = m_axis_tdata;
 	tiny_tpu tpu_inst(
 		.clk(clk),
 		.rst_n(rst_n),
-		.s_axis_tdata(s_axis_tdata),
+		.s_axis_tdata(ui_in),
 		.s_axis_tvalid(s_axis_tvalid),
 		.s_axis_tready(s_axis_tready),
 		.s_axis_tlast(s_axis_tlast),
-		.m_axis_tdata(m_axis_tdata),
+		.m_axis_tdata(uo_out),
 		.m_axis_tvalid(m_axis_tvalid),
 		.m_axis_tready(m_axis_tready),
 		.m_axis_tlast(m_axis_tlast)
@@ -784,11 +772,11 @@ module vpu (
 	wire s32;
 	wire [7:0] e32;
 	wire [2:0] m32_top;
-	wire [7:0] e8_unbiased;
+	wire [3:0] e8;
 	assign s32 = fp32_out[31];
 	assign e32 = fp32_out[30:23];
 	assign m32_top = fp32_out[22:20];
-	assign e8_unbiased = e32 - 8'd120;
+	assign e8 = e32[3:0] ^ 4'h8;
 	always @(*) begin
 		if (_sv2v_0)
 			;
@@ -799,7 +787,7 @@ module vpu (
 		else if ((e32 > 8'd135) || ((e32 == 8'd135) && (m32_top == 3'b111)))
 			fp8_out = {s32, 7'b1111110};
 		else
-			fp8_out = {s32, e8_unbiased[3:0], m32_top};
+			fp8_out = {s32, e8, m32_top};
 	end
 	initial _sv2v_0 = 0;
 endmodule

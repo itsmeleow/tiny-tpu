@@ -11,7 +11,7 @@ module fp8_mul
     output fp32_t     res
 );
     // combined bias offset: FP32_BIAS (127) - 2 * FP8_BIAS (14) + 1 = 114
-    localparam logic [7:0] EXP_OFFSET = 8'(FP32_BIAS - (2 * FP8_BIAS) + 1);
+    localparam logic [7:0] EXP_OFFSET = FP32_BIAS - (8'd2 * FP8_BIAS) + 8'd1;
 
     logic       sign_result;
     logic [3:0] exponent_a, exponent_b;

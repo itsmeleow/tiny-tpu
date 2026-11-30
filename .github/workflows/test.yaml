@@ -35,10 +35,15 @@ jobs:
           # make will return success even if the tests fail, so check results.xml for failed tests
           python -m cocotb_tools.check_results results.xml
 
+      - name: Run arithmetic and processing-element regressions
+        run: make -C test unit
+
       - name: Test Summary
         uses: test-summary/action@v2.4
         with:
-          paths: "test/results.xml"
+          paths: |
+            test/results.xml
+            test/sim_build/unit/*/results.xml
         if: always()
 
       - name: upload waveform and test results
@@ -50,3 +55,4 @@ jobs:
             test/tb.fst
             test/results.xml
             test/output/*
+            test/sim_build/unit/*/results.xml

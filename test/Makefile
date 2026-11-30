@@ -44,3 +44,14 @@ COCOTB_TEST_MODULES = test
 
 # include cocotb's make rules to take care of the simulator setup
 include $(shell cocotb-config --makefiles)/Makefile.sim
+
+# Block-level regressions run on RTL. Keep each simulator build and XML distinct.
+UNIT_TESTS := fp8_mul fp32_add pe vpu
+UNIT_TARGETS := $(addprefix unit-,$(UNIT_TESTS))
+.PHONY: unit $(UNIT_TARGETS)
+unit: $(UNIT_TARGETS)
+
+$(UNIT_TARGETS): unit-%:
+	$(MAKE) sim GATES=no TOPLEVEL=$* COCOTB_TEST_MODULES=test_$* \
+	    SIM_BUILD=sim_build/unit/$* COCOTB_RESULTS_FILE=sim_build/unit/$*/results.xml
+	python3 -m cocotb_tools.check_results sim_build/unit/$*/results.xml

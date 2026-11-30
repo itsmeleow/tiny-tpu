@@ -1,47 +1,28 @@
-# Sample testbench for a Tiny Tapeout project
+# TPU verification
 
-This is a sample testbench for a Tiny Tapeout project. It uses [cocotb](https://docs.cocotb.org/en/stable/) to drive the DUT and check the outputs.
-See below to get started or for more information, check the [website](https://tinytapeout.com/hdl/testing/).
-
-## Setting up
-
-1. Edit [Makefile](Makefile) and modify `PROJECT_SOURCES` to point to your Verilog files.
-2. Edit [tb.v](tb.v) and replace `tt_um_example` with your module name.
-
-## How to run
-
-To run the RTL simulation:
+From the repository root, install the Python dependencies into your test environment and run the same regressions as the RTL workflow. The workflow uses Python 3.11 and Icarus Verilog 13.
 
 ```sh
-make -B
+python3 -m pip install -r test/requirements.txt
+make -C test
+make -C test unit
 ```
 
-To run gatelevel simulation, first harden your project and copy `../runs/wokwi/results/final/verilog/gl/{your_module_name}.v` to `gate_level_netlist.v`.
-
-Then run:
+The top-level tests drive the Tiny Tapeout pins and check each result byte and TLAST against the expected packet. They cover both output formats, bypass and ReLU, early and implicit packet endings, back-to-back commands, input gaps, output stalls, and reset during loading, computation and serialization. The randomized regression exercises 64 finite E4M3FN matrix pairs across all four format/activation combinations. To reproduce a different stream, use its logged seed.
 
 ```sh
-make -B GATES=yes
+TPU_TEST_SEED=1234 make -C test sim
 ```
 
-If you wish to save the waveform in VCD format instead of FST format, edit tb.v to use `$dumpfile("tb.vcd");` and then run:
+The block tests exhaust all 65,536 FP8 multiplier pairs, probe FP32 alignment and cancellation against the truncating accumulator model, check both sides of every normal FP8 downcast boundary, and exercise processing-element stalls and weight reloads. To rerun one block, for example, use `make -C test unit-fp32_add`. Each block writes JUnit XML under `test/sim_build/unit/<block>/`.
+
+## Gate-level simulation
+
+Copy the powered netlist from the GDS submission artifact to `test/gate_level_netlist.v`, then run the top-level suite with the matching SKY130 PDK. The simulation uses functional cell models. Timing margins come from post-route static timing analysis.
 
 ```sh
-make -B FST=
+PDK_ROOT=/path/to/pdk make -C test GATES=yes sim
+python3 -m cocotb_tools.check_results test/results.xml
 ```
 
-This will generate `tb.vcd` instead of `tb.fst`.
-
-## How to view the waveform file
-
-Using GTKWave
-
-```sh
-gtkwave tb.fst tb.gtkw
-```
-
-Using Surfer
-
-```sh
-surfer tb.fst
-```
+The top-level waveform is `test/tb.fst` and can be opened in GTKWave or Surfer.

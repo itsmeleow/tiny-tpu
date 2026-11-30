@@ -16,12 +16,12 @@ The host writes four E4M3FN weights through `ui_in` and loads them into the 2×2
 
 ## How to test
 
-Assert `ena`, hold `rst_n` low across a rising clock edge, then release reset. Drive commands on `uio_in[2:0]` before each rising edge.
+Assert `ena`, hold `rst_n` low across a rising clock edge, then release reset. Send command and operand bytes on `ui_in`. Assert input valid on `uio[0]` and hold the byte and input last (`uio[2]`) stable until input ready (`uio[1]`) is high at a rising edge. Send each matrix in row-major order and assert input last on its fourth data byte.
 
-1. Write each weight with command 1, its FP8 byte on `ui_in`, its row on `uio_in[4]`, and its column on `uio_in[3]`. Issue command 2 once to load all four weights.
-2. Stage the first activation byte with command 3 and push the second with command 4. For a simple test, use identity weights (0x38 on the diagonal, 0x00 elsewhere) and push 0x38 and 0x40 for the row [1, 2].
-3. Issue command 5 to drain one step. Select command 6 to read status. Bit 0 of `uo_out` indicates column 0 is valid. Use command 0, select column 0 on `uio_in[5]`, and read its four bytes from `uo_out` by setting `uio_in[7:6]` to 0 through 3, least significant byte first. The expected FP32 word is 0x3F800000.
-4. Drain one more step. Status bit 1 now indicates column 1 is valid. Select column 1 and read 0x40000000 the same way.
+1. Send the load-weights command `0x20`, then the four identity matrix weights `38 00 00 38` (hex).
+2. Send the load-activations command `0x40`, then `38 40 BC 41` for the rows [1, 2] and [-1.5, 2.25]. The final activation starts the multiply.
+3. Drive output ready on `uio[5]`. Capture `uo_out` on each rising edge with both output valid (`uio[4]`) and output ready high. Expect row-major FP32 words `3F800000 40000000 BFC00000 40100000`, least significant byte first. Output last (`uio[6]`) is high on the sixteenth byte.
+4. Send `0x69` to repeat the multiply using the buffered matrices with ReLU (bit 0) and FP8 output (bit 3). Expect the four bytes `38 40 00 41`, with output last on the fourth byte.
 
 ## External hardware
 

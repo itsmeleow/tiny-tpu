@@ -18,15 +18,15 @@ module tiny_tpu #(
 );
     // weight buffer -> MXU inputs
     logic                  mxu_weight_load;
-    logic [DATA_WIDTH-1:0] mxu_weight_in [ARRAY_SIZE][ARRAY_SIZE];
+    logic [ARRAY_SIZE-1:0][ARRAY_SIZE-1:0][DATA_WIDTH-1:0] mxu_weight_in;
 
     // activation buffer -> systolic_data_setup -> MXU inputs
     logic                  mxu_step_en;
-    logic                  act_in_valid [ARRAY_SIZE];
+    logic [ARRAY_SIZE-1:0] act_in_valid;
     logic [DATA_WIDTH-1:0] act_in       [ARRAY_SIZE];
 
     // results <- MXU output
-    logic                  mxu_res_valid [ARRAY_SIZE];
+    logic [ARRAY_SIZE-1:0] mxu_res_valid;
     logic [ACC_WIDTH-1:0]  mxu_res       [ARRAY_SIZE];
 
     // MXU -> VPU
@@ -37,7 +37,7 @@ module tiny_tpu #(
     logic ser_done, ser_load, ser_last, ser_en, out_fmt; 
 
     // skew activations by 1 clock cycle using systolic_data_setup module
-    logic                  skewed_act_valid [ARRAY_SIZE];
+    logic [ARRAY_SIZE-1:0] skewed_act_valid;
     logic [DATA_WIDTH-1:0] skewed_act       [ARRAY_SIZE];
 
     // vpu outputs

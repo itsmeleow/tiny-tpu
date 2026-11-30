@@ -13,10 +13,10 @@ module systolic_data_setup #(
     input  logic                  rst_n,
     input  logic                  step_en,
 
-    input  logic                  act_in_valid  [ARRAY_SIZE],
+    input  logic [ARRAY_SIZE-1:0] act_in_valid,
     input  logic [DATA_WIDTH-1:0] act_in        [ARRAY_SIZE],
 
-    output logic                  act_out_valid [ARRAY_SIZE],
+    output logic [ARRAY_SIZE-1:0] act_out_valid,
     output logic [DATA_WIDTH-1:0] act_out       [ARRAY_SIZE]
 );
 
@@ -28,13 +28,13 @@ module systolic_data_setup #(
                 assign act_out_valid[0] = act_in_valid[0];
             end else begin : skew_pipe
                 // Row r: r-cycle shift register
-                logic [DATA_WIDTH-1:0] data_pipe  [row];
-                logic                  valid_pipe [row];
+                logic [row-1:0][DATA_WIDTH-1:0] data_pipe;
+                logic [row-1:0] valid_pipe;
 
                 always_ff @(posedge clk or negedge rst_n) begin
                     if (!rst_n) begin
                         for (int k = 0; k < row; k++) begin
-                            data_pipe[k]  <= '0;
+                            data_pipe[k]  <= {DATA_WIDTH{1'b0}};
                             valid_pipe[k] <= 1'b0;
                         end
                     end else if (step_en) begin

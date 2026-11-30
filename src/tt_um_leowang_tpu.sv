@@ -16,8 +16,6 @@ module tt_um_leowang_tpu (
     input  logic       rst_n
 );
 
-    localparam int DATA_WIDTH = 8;
-
     // set bidirectional pin's DIR based on pinout shown in info.yaml
     // 1 = output (bits 6, 4, 1), 0 = input (bits 7, 5, 3, 2, 0)
     assign uio_oe = 8'b0101_0010;
@@ -31,18 +29,14 @@ module tt_um_leowang_tpu (
     assign uio_out = {1'b0, m_axis_tlast, 1'b0, m_axis_tvalid, 2'b00, s_axis_tready, 1'b0};
 
 
-    logic [DATA_WIDTH-1:0] s_axis_tdata, m_axis_tdata;
-    assign s_axis_tdata = ui_in[7:0];
-    assign uo_out[7:0] = m_axis_tdata;
-
     tiny_tpu tpu_inst (
         .clk(clk),
         .rst_n(rst_n),
-        .s_axis_tdata(s_axis_tdata),
+        .s_axis_tdata(ui_in),
         .s_axis_tvalid(s_axis_tvalid),
         .s_axis_tready(s_axis_tready),
         .s_axis_tlast(s_axis_tlast),
-        .m_axis_tdata(m_axis_tdata),
+        .m_axis_tdata(uo_out),
         .m_axis_tvalid(m_axis_tvalid),
         .m_axis_tready(m_axis_tready),
         .m_axis_tlast(m_axis_tlast)

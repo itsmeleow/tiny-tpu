@@ -30,12 +30,13 @@ module vpu #(
     logic       s32;
     logic [7:0] e32;
     logic [2:0] m32_top;
-    logic [7:0] e8_unbiased;
+    logic [3:0] e8;
 
     assign s32         = fp32_out[31];
     assign e32         = fp32_out[30:23];
     assign m32_top     = fp32_out[22:20];
-    assign e8_unbiased = e32 - 8'd120; // bias_32 (127) - bias_e4m3 (7) = 120
+    // Within the normal FP8 range, rebiasing by 120 flips exponent bit 3.
+    assign e8 = e32[3:0] ^ 4'h8;
 
     always_comb begin
         if (e32 == 8'hFF && fp32_out[22:0] != 23'd0) begin
@@ -49,7 +50,7 @@ module vpu #(
             fp8_out = {s32, 4'b1111, 3'b110};
         end else begin
             // Normal range (e32 in 121..135 -> e8 in 1..15)
-            fp8_out = {s32, e8_unbiased[3:0], m32_top};
+            fp8_out = {s32, e8, m32_top};
         end
     end
 endmodule
