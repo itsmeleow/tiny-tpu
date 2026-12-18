@@ -1,4 +1,11 @@
 # tiny-tpu
+
+<div align="center">
+  <img src="./img/tiny_tpu.png" width="900"/>
+  <br>
+  <sub>Final routed Sky130HD implementation of tiny-tpu accelerator.</sub>
+</div>
+
 **Status:** TAPED OUT - full write-up soon
 
 A TPU-inspired accelerator targeting small neural network training and inference. Designed around a weight-stationary 2×2 systolic MAC array with FP8 (E4M3FN) operands and FP32 accumulation. Taped out ASIC in SkyWater’s 130 nm process using the high-density standard-cell library on the Tiny Tapeout SKY 26e shuttle (11/30/2026).
