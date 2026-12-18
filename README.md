@@ -3,7 +3,8 @@
 <div align="center">
   <img src="./img/tiny_tpu.png" width="900"/>
   <br>
-  <sub>Final routed Sky130HD implementation of tiny-tpu accelerator.</sub>
+  <sub>Final routed Sky130HD implementation of tiny-tpu accelerator on 0.0725 mm<sup>2</sup>
+ die area.</sub>
 </div>
 
 **Status:** TAPED OUT - full write-up soon
